@@ -1,0 +1,111 @@
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+IDI_APP ICON "app.ico"
+1 24 "app.manifest"
+
+1 VERSIONINFO
+ FILEVERSION 0,1,0,0
+ PRODUCTVERSION 0,1,0,0
+ FILEOS 0x4
+ FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904E4"
+        BEGIN
+            VALUE "FileDescription", "SaveSync Retro - game save backups to Google Drive (Windows 95 - Vista)"
+            VALUE "FileVersion", "0.1.0"
+            VALUE "ProductName", "SaveSync Retro"
+            VALUE "ProductVersion", "0.1.0"
+            VALUE "OriginalFilename", "SaveSyncRetro.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1252
+    END
+END
+
+/* Teksty ustawia ui.c (angielski / polski). Okno 640x480 mieści się na ekranach z lat 90. */
+IDD_MAIN DIALOGEX 0, 0, 400, 260
+STYLE DS_SETFONT | WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
+CAPTION "SaveSync Retro"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "", IDC_LBL_DRIVE, 4, 4, 196, 9
+    LTEXT           "", IDC_LBL_USAGE, 204, 4, 192, 9
+    PUSHBUTTON      "Sync selected", IDC_SYNC_SEL, 4, 16, 62, 14
+    PUSHBUTTON      "Sync changed", IDC_SYNC_CHG, 68, 16, 62, 14
+    PUSHBUTTON      "Sync all", IDC_SYNC_ALL, 132, 16, 52, 14
+    PUSHBUTTON      "Restore...", IDC_RESTORE, 186, 16, 52, 14
+    PUSHBUTTON      "Delete...", IDC_DELETE, 240, 16, 52, 14
+    PUSHBUTTON      "Settings...", IDC_SETTINGS, 294, 16, 56, 14
+    PUSHBUTTON      "Refresh", IDC_REFRESH, 4, 32, 46, 14
+    PUSHBUTTON      "Add folder...", IDC_ADD, 52, 32, 60, 14
+    PUSHBUTTON      "Rename", IDC_RENAME, 114, 32, 50, 14
+    PUSHBUTTON      "Hide", IDC_HIDE, 166, 32, 40, 14
+    PUSHBUTTON      "Open folder", IDC_OPEN, 208, 32, 56, 14
+    RTEXT           "Language:", IDC_LBL_LANG, 270, 34, 44, 9
+    COMBOBOX        IDC_LANG, 316, 32, 64, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    CONTROL         "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 4, 50, 392, 192
+    LTEXT           "", IDC_STATUS, 4, 247, 290, 9
+    CONTROL         "", IDC_PROGRESS, "msctls_progress32", WS_BORDER, 298, 246, 98, 10
+END
+
+IDD_SETTINGS DIALOGEX 0, 0, 300, 250
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Settings"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX        "Google Drive", IDC_S_GRP1, 4, 2, 292, 104
+    LTEXT           "Client ID", -1, 10, 16, 50, 8
+    EDITTEXT        IDC_CID, 62, 14, 228, 12, ES_AUTOHSCROLL
+    LTEXT           "Client secret", -1, 10, 32, 50, 8
+    EDITTEXT        IDC_CSEC, 62, 30, 228, 12, ES_AUTOHSCROLL | ES_PASSWORD
+    PUSHBUTTON      "Connect", IDC_LOGIN, 62, 46, 90, 14
+    PUSHBUTTON      "Sign out", IDC_LOGOUT, 156, 46, 60, 14
+    LTEXT           "", IDC_AUTHTXT, 10, 64, 280, 22
+    LTEXT           "", IDC_S_CODE, 10, 86, 280, 16
+    GROUPBOX        "Behaviour", IDC_S_GRP2, 4, 110, 292, 116
+    LTEXT           "Backups of each game on Drive:", IDC_S_KEEP, 10, 124, 150, 8
+    EDITTEXT        IDC_KEEP, 162, 122, 30, 12, ES_NUMBER
+    LTEXT           "Folder size limit (MB, 0 = none):", IDC_S_MAXMB, 10, 140, 150, 8
+    EDITTEXT        IDC_MAXMB, 162, 138, 40, 12, ES_NUMBER
+    LTEXT           "Check for changes every (min, 0 = off):", IDC_S_AUTO, 10, 156, 150, 8
+    EDITTEXT        IDC_AUTOMIN, 162, 154, 30, 12, ES_NUMBER
+    LTEXT           "Skip (patterns; Name\\ = folder):", IDC_S_EXCL, 10, 172, 150, 8
+    EDITTEXT        IDC_EXCLUDE, 10, 182, 280, 12, ES_AUTOHSCROLL
+    AUTOCHECKBOX    "Start with Windows", IDC_CB_START, 10, 198, 130, 10
+    AUTOCHECKBOX    "Start hidden in the tray", IDC_CB_MIN, 146, 198, 140, 10
+    PUSHBUTTON      "Show hidden", IDC_UNHIDE, 10, 210, 60, 12
+    PUSHBUTTON      "Safety copies", IDC_SAFETY, 74, 210, 60, 12
+    PUSHBUTTON      "Log", IDC_LOGFILE, 138, 210, 40, 12
+    DEFPUSHBUTTON   "Save", IDOK, 184, 232, 54, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 242, 232, 54, 14
+END
+
+IDD_BACKUPS DIALOGEX 0, 0, 280, 200
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Backups"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "", IDC_BINFO, 4, 4, 272, 26
+    CONTROL         "", IDC_BLIST, "SysListView32", LVS_REPORT | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 4, 32, 272, 140
+    PUSHBUTTON      "", IDC_BDO, 4, 180, 86, 14
+    PUSHBUTTON      "", IDC_BALL, 94, 180, 70, 14
+    PUSHBUTTON      "", IDC_BLOCAL, 168, 180, 60, 14
+    PUSHBUTTON      "Close", IDCANCEL, 232, 180, 44, 14
+END
+
+IDD_PROMPT DIALOGEX 0, 0, 240, 60
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "SaveSync Retro"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "", IDC_PLABEL, 4, 4, 232, 10
+    EDITTEXT        IDC_PEDIT, 4, 18, 232, 12, ES_AUTOHSCROLL
+    DEFPUSHBUTTON   "OK", IDOK, 128, 40, 52, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 184, 40, 52, 14
+END
