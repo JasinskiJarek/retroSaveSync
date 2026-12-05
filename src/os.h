@@ -76,6 +76,15 @@ void     os_exe_dir(char *out, size_t n);
 bool     os_shell_folder(const char *name, char *out, size_t n);
 void     os_autostart(bool on, bool minimized);
 
+/* uruchomione programy: pełna ścieżka exe (UTF-8) i id procesu; cb != 0 przerywa */
+typedef int (*os_proc_cb)(void *ctx, uint32_t pid, const char *exe);
+int      os_processes(os_proc_cb cb, void *ctx);          /* -1 = system nie pozwala (np. NT4) */
+void     os_low_priority(bool low);
+/* Vista+: wirtualizacja UAC. Stare gry piszące do Program Files/Windows faktycznie zapisują do
+ * %LOCALAPPDATA%\VirtualStore\<ścieżka bez litery dysku>. true = ścieżka podlega wirtualizacji (out = folder VirtualStore) */
+bool     os_virtual_store(const char *path, char *out, size_t n);
+bool     os_can_write(const char *path);                 /* czy można tu pisać (najbliższy istniejący folder) */                       /* wątek bieżący: najniższy priorytet, gdy działa gra */
+
 /* losowość do TLS */
 void     os_entropy(void *buf, size_t n);
 #endif

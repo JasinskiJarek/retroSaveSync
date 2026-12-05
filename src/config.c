@@ -24,6 +24,8 @@ static void defaults(void) {
     g_cfg.keep = 5;
     g_cfg.max_mb = 500;
     g_cfg.auto_min = 0;
+    g_cfg.auto_exit = 1;
+    g_cfg.pause_gaming = 1;
     str_cpy(g_cfg.exclude, EXCL_DEFAULT, sizeof g_cfg.exclude);
     str_cpy(g_cfg.api_base, "https://www.googleapis.com", sizeof g_cfg.api_base);
     str_cpy(g_cfg.upload_base, "https://www.googleapis.com", sizeof g_cfg.upload_base);
@@ -52,6 +54,9 @@ static void kv(char *k, char *v) {
     else if (!strcmp(k, "max_mb")) { int n = (int)parse_int(v); g_cfg.max_mb = n < 0 ? 0 : n; }
     else if (!strcmp(k, "auto_min")) { int n = (int)parse_int(v); g_cfg.auto_min = n < 0 ? 0 : n > 1440 ? 1440 : n; }
     else if (!strcmp(k, "start_windows")) g_cfg.start_win = parse_int(v) != 0;
+    else if (!strcmp(k, "auto_exit")) g_cfg.auto_exit = parse_int(v) != 0;
+    else if (!strcmp(k, "pause_gaming")) g_cfg.pause_gaming = parse_int(v) != 0;
+    else if (!strcmp(k, "gamedirs")) str_cpy(g_cfg.gamedirs, v, sizeof g_cfg.gamedirs);
     else if (!strcmp(k, "start_minimized")) g_cfg.start_min = parse_int(v) != 0;
     else if (!strcmp(k, "exclude")) str_cpy(g_cfg.exclude, v, sizeof g_cfg.exclude);
     else if (!strcmp(k, "api_base")) str_cpy(g_cfg.api_base, v, sizeof g_cfg.api_base);
@@ -115,6 +120,7 @@ void config_save(void) {
     sb_printf(&s, "folder_id=%s\r\nlang=%s\r\nkeep=%d\r\nmax_mb=%d\r\nauto_min=%d\r\n", g_cfg.folder_id, g_cfg.lang,
               g_cfg.keep, g_cfg.max_mb, g_cfg.auto_min);
     sb_printf(&s, "start_windows=%d\r\nstart_minimized=%d\r\nexclude=%s\r\n", g_cfg.start_win, g_cfg.start_min, g_cfg.exclude);
+    sb_printf(&s, "auto_exit=%d\r\npause_gaming=%d\r\ngamedirs=%s\r\n", g_cfg.auto_exit, g_cfg.pause_gaming, g_cfg.gamedirs);
     if (strcmp(g_cfg.api_base, "https://www.googleapis.com")) sb_printf(&s, "api_base=%s\r\n", g_cfg.api_base);
     if (strcmp(g_cfg.upload_base, "https://www.googleapis.com")) sb_printf(&s, "upload_base=%s\r\n", g_cfg.upload_base);
     if (strcmp(g_cfg.oauth_base, "https://oauth2.googleapis.com")) sb_printf(&s, "oauth_base=%s\r\n", g_cfg.oauth_base);

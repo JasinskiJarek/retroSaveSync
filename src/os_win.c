@@ -365,6 +365,106 @@ void os_autostart(bool on, bool minimized) {
     RegCloseKey(k);
 }
 
+/* ---- procesy: Toolhelp32 (Windows 95/98/ME/2000/XP/Vista; nie ma go w NT4) ---- */
+typedef struct {
+    DWORD dwSize, cntUsage, th32ProcessID;
+    ULONG_PTR th32DefaultHeapID;
+    DWORD th32ModuleID, cntThreads, th32ParentProcessID;
+    LONG pcPriClassBase;
+    DWORD dwFlags;
+    CHAR szExeFile[MAX_PATH];
+} pe32_t;
+typedef HANDLE (WINAPI *snap_t)(DWORD, DWORD);
+typedef BOOL (WINAPI *pnext_t)(HANDLE, pe32_t *);
+typedef BOOL (WINAPI *qfpin_t)(HANDLE, DWORD, LPSTR, PDWORD);
+typedef DWORD (WINAPI *gmfn_t)(HANDLE, HMODULE, LPSTR, DWORD);
+
+/* pełna ścieżka exe w Windows 2000/XP/Vista (w 9x jest już w szExeFile) */
+static bool full_exe_path(DWORD pid, char *out, DWORD n) {
+    static qfpin_t qf;
+    static gmfn_t gm;
+    static int init;
+    if (!init) {
+        init = 1;
+        qf = (qfpin_t)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "QueryFullProcessImageNameA");   /* Vista */
+        HMODULE ps = LoadLibraryA("psapi.dll");                                                               /* 2000/XP */
+        if (ps) gm = (gmfn_t)(void *)GetProcAddress(ps, "GetModuleFileNameExA");
+    }
+    HANDLE h = OpenProcess(qf ? 0x1000 /* QUERY_LIMITED_INFORMATION */ : (PROCESS_QUERY_INFORMATION | PROCESS_VM_READ), FALSE, pid);
+    if (!h) return false;
+    bool ok = false;
+    DWORD len = n;
+    if (qf && qf(h, 0, out, &len)) ok = true;
+    else if (gm && gm(h, NULL, out, n)) ok = true;
+    CloseHandle(h);
+    return ok;
+}
+
+int os_processes(os_proc_cb cb, void *ctx) {
+    HMODULE k = GetModuleHandleA("kernel32.dll");
+    snap_t snap = (snap_t)(void *)GetProcAddress(k, "CreateToolhelp32Snapshot");
+    pnext_t first = (pnext_t)(void *)GetProcAddress(k, "Process32First");
+    pnext_t next = (pnext_t)(void *)GetProcAddress(k, "Process32Next");
+    if (!snap || !first || !next) return -1;
+    HANDLE s = snap(2 /* TH32CS_SNAPPROCESS */, 0);
+    if (s == INVALID_HANDLE_VALUE) return -1;
+    pe32_t pe;
+    memset(&pe, 0, sizeof pe);
+    pe.dwSize = sizeof pe;
+    for (BOOL ok = first(s, &pe); ok; ok = next(s, &pe)) {
+        char a[MAX_PATH], u[PATHMAX];
+        if (strchr(pe.szExeFile, '\\')) str_cpy(a, pe.szExeFile, sizeof a);            /* Windows 9x */
+        else if (!full_exe_path(pe.th32ProcessID, a, sizeof a)) continue;
+        os_to_utf8(a, u, sizeof u);
+        if (cb(ctx, pe.th32ProcessID, u)) break;
+    }
+    CloseHandle(s);
+    return 0;
+}
+
+void os_low_priority(bool low) { SetThreadPriority(GetCurrentThread(), low ? THREAD_PRIORITY_IDLE : THREAD_PRIORITY_BELOW_NORMAL); }
+
+/* ---- wirtualizacja UAC (Vista i nowsze) ---- */
+static bool reg_hklm(const char *key, const char *name, char *out, DWORD n) {
+    HKEY k;
+    DWORD type = 0, sz = n;
+    bool ok = false;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, key, 0, KEY_READ, &k) == ERROR_SUCCESS) {
+        ok = RegQueryValueExA(k, name, NULL, &type, (BYTE *)out, &sz) == ERROR_SUCCESS && type == REG_SZ && out[0];
+        RegCloseKey(k);
+    }
+    return ok;
+}
+
+bool os_virtual_store(const char *path, char *out, size_t n) {
+    static int vista = -1;
+    if (vista < 0) vista = (LOBYTE(LOWORD(GetVersion())) >= 6) && !(GetVersion() & 0x80000000);
+    if (!vista) return false;
+    /* chronione foldery dysku systemowego: Program Files (oba) i Windows */
+    char prot[5][MAX_PATH], u[PATHMAX];
+    int np = 0;
+    if (reg_hklm("SOFTWARE\\Microsoft\\Windows\\CurrentVersion", "ProgramFilesDir", prot[np], MAX_PATH)) np++;
+    if (reg_hklm("SOFTWARE\\Microsoft\\Windows\\CurrentVersion", "ProgramFilesDir (x86)", prot[np], MAX_PATH)) np++;
+    if (GetWindowsDirectoryA(prot[np], MAX_PATH)) {
+        char drv = prot[np][0];
+        np++;
+        fmt(prot[np++], MAX_PATH, "%c:\\Program Files", drv);          /* 32-bitowy program widzi z rejestru tylko (x86) */
+        fmt(prot[np++], MAX_PATH, "%c:\\Program Files (x86)", drv);
+    }
+    bool hit = false;
+    for (int i = 0; i < np && !hit; i++) {
+        os_to_utf8(prot[i], u, sizeof u);
+        hit = path_inside(path, u) || !str_icmp(path, u);
+    }
+    if (!hit || !path[0] || path[1] != ':') return false;
+    char la[PATHMAX];
+    if (!os_shell_folder("Local AppData", la, sizeof la)) return false;
+    char vs[PATHMAX];
+    path_join(vs, sizeof vs, la, "VirtualStore");
+    path_join(out, n, vs, path + 3);                   /* "C:\Program Files\Gra" -> ...\VirtualStore\Program Files\Gra */
+    return true;
+}
+
 /* ---- losowość: CryptoAPI, jeśli jest, plus liczniki i stan systemu, przepuszczone przez SHA-256 ---- */
 void os_entropy(void *buf, size_t n) {
     br_sha256_context h;

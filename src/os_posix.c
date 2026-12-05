@@ -205,6 +205,35 @@ bool os_shell_folder(const char *name, char *out, size_t n) {
 }
 void os_autostart(bool on, bool minimized) { (void)on; (void)minimized; }
 
+/* testy: lista "pid ścieżka" w pliku $SSR_PROCS zamiast prawdziwych procesów */
+int os_processes(os_proc_cb cb, void *ctx) {
+    const char *f = getenv("SSR_PROCS");
+    if (!f) return -1;
+    size_t len;
+    char *d = read_file(f, &len);
+    if (!d) return 0;
+    for (char *line = d; line && *line; ) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        const char *sp;
+        uint32_t pid = (uint32_t)parse_u64(line, &sp, 10);
+        if (*sp == ' ' && cb(ctx, pid, sp + 1)) break;
+        line = nl ? nl + 1 : NULL;
+    }
+    free(d);
+    return 0;
+}
+
+void os_low_priority(bool low) { (void)low; }
+
+/* testy: $SSR_VSTORE_PROT = "chroniony" folder, $SSR_VSTORE = korzeń VirtualStore */
+bool os_virtual_store(const char *path, char *out, size_t n) {
+    const char *prot = getenv("SSR_VSTORE_PROT"), *vs = getenv("SSR_VSTORE");
+    if (!prot || !vs || !(path_inside(path, prot) || !strcmp(path, prot))) return false;
+    fmt(out, n, "%s%s", vs, path);
+    return true;
+}
+
 void os_entropy(void *buf, size_t n) {
     FILE *f = fopen("/dev/urandom", "rb");
     if (f) { if (fread(buf, 1, n, f) != n) memset(buf, 0, n); fclose(f); }

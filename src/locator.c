@@ -25,7 +25,17 @@ bool path_excluded(const char *excl, const char *name, bool dir) {
 }
 
 /* ---- odcisk folderu: nazwy, rozmiary i daty plików (bez czytania treści) ---- */
-typedef struct { const char *excl; uint64_t h, size; int files; int64_t mt; char rel[PATHMAX]; } fpw_t;
+typedef struct { const char *excl; const char *overlay; uint64_t h, size; int files; int64_t mt; char rel[PATHMAX]; } fpw_t;
+
+/* plik o tej ścieżce względnej jest w nakładce VirtualStore (gra widzi tamtą wersję) */
+bool overlay_has(const char *overlay, const char *rel) {
+    if (!overlay || !overlay[0]) return false;
+    char p[PATHMAX], r[PATHMAX];
+    str_cpy(r, rel, sizeof r);
+    for (char *c = r; *c; c++) if (*c == '/') *c = OS_SEP;
+    path_join(p, sizeof p, overlay, r);
+    return os_exists(p);
+}
 
 static int fp_cb(void *ctx, const char *dir, const os_dirent *e) {
     fpw_t *w = (fpw_t *)ctx;
@@ -38,7 +48,7 @@ static int fp_cb(void *ctx, const char *dir, const os_dirent *e) {
         char sub[PATHMAX];
         path_join(sub, sizeof sub, dir, e->name);
         os_list(sub, fp_cb, w);
-    } else {
+    } else if (!overlay_has(w->overlay, w->rel)) {
         w->h = fnv1a(w->h, w->rel, strlen(w->rel) + 1);
         w->h = fnv1a(w->h, &e->size, sizeof e->size);
         w->h = fnv1a(w->h, &e->mtime, sizeof e->mtime);
@@ -59,7 +69,9 @@ void entry_fingerprint(entry_t *e) {
     os_lock_off(g_cfg_lock);
     w->excl = excl;
     w->h = fnv1a(0, "", 0);
-    os_list(e->path, fp_cb, w);
+    w->overlay = e->vpath[0] ? e->vpath : NULL;
+    os_list(e->path, fp_cb, w);                      /* oryginał (bez plików nadpisanych w VirtualStore) */
+    if (e->vpath[0]) { w->overlay = NULL; w->rel[0] = 0; os_list(e->vpath, fp_cb, w); }
     e->fp = w->files ? w->h : 0;
     e->size = w->size;
     e->files = w->files;
@@ -138,10 +150,12 @@ int locate_saves(entry_t **out) {
     os_lock_off(g_cfg_lock);
 
     /* 1. dodane ręcznie (także foldery, których już nie ma - pokażą się jako "tylko na Drive") */
-    for (int i = 0; games && i < ng; i++)
-        if (os_is_dir(games[i].path))
+    for (int i = 0; games && i < ng; i++) {
+        char vs[PATHMAX];
+        if (os_is_dir(games[i].path) || (os_virtual_store(games[i].path, vs, sizeof vs) && os_is_dir(vs)))
             add(&L, games[i].name[0] ? games[i].name : path_name(games[i].path), TR("Added manually", "Dodane ręcznie"),
                 games[i].path, games[i].id, true);
+    }
     free(games);
 
     /* 2. Moje dokumenty\My Games (gry z czasów XP) */
@@ -162,6 +176,12 @@ int locate_saves(entry_t **out) {
         if (keep) { if (w != i) L.v[w] = L.v[i]; w++; }
     }
     L.n = w;
+
+    /* Vista+: nowsze save'y gier z Program Files leżą w VirtualStore */
+    for (int i = 0; i < L.n; i++) {
+        char vs[PATHMAX];
+        if (os_virtual_store(L.v[i].path, vs, sizeof vs) && os_is_dir(vs)) str_cpy(L.v[i].vpath, vs, sizeof L.v[i].vpath);
+    }
 
     /* ukryte i nazwy zmienione przez użytkownika */
     os_lock_on(g_cfg_lock);

@@ -72,6 +72,26 @@ int write_file_atomic(const char *p, const void *d, size_t n) {
     return 0;
 }
 
+bool os_can_write(const char *path) {
+#ifndef _WIN32
+    const char *nw = getenv("SSR_NOWRITE");            /* testy: root pisze wszędzie */
+    if (nw && (path_inside(path, nw) || !strcmp(path, nw))) return false;
+#endif
+    char d[PATHMAX], t[PATHMAX];
+    str_cpy(d, path, sizeof d);
+    while (d[0] && !os_is_dir(d)) {
+        char *s = strrchr(d, OS_SEP);
+        if (!s) return false;
+        *s = 0;
+    }
+    path_join(t, sizeof t, d, "ssr_write_test.tmp");
+    os_file f = os_create(t);
+    if (!f) return false;
+    os_close(f);
+    os_remove(t);
+    return true;
+}
+
 static int rm_cb(void *ctx, const char *dir, const os_dirent *e) {
     char p[PATHMAX];
     path_join(p, sizeof p, dir, e->name);

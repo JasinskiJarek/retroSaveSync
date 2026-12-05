@@ -6,8 +6,8 @@ IDI_APP ICON "app.ico"
 1 24 "app.manifest"
 
 1 VERSIONINFO
- FILEVERSION 0,1,0,0
- PRODUCTVERSION 0,1,0,0
+ FILEVERSION 0,3,0,0
+ PRODUCTVERSION 0,3,0,0
  FILEOS 0x4
  FILETYPE 0x1
 BEGIN
@@ -16,9 +16,9 @@ BEGIN
         BLOCK "040904E4"
         BEGIN
             VALUE "FileDescription", "SaveSync Retro - game save backups to Google Drive (Windows 95 - Vista)"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "0.3.0"
             VALUE "ProductName", "SaveSync Retro"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", "0.3.0"
             VALUE "OriginalFilename", "SaveSyncRetro.exe"
         END
     END
@@ -54,36 +54,40 @@ BEGIN
     CONTROL         "", IDC_PROGRESS, "msctls_progress32", WS_BORDER, 298, 246, 98, 10
 END
 
-IDD_SETTINGS DIALOGEX 0, 0, 300, 250
+IDD_SETTINGS DIALOGEX 0, 0, 380, 232
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Settings"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    GROUPBOX        "Google Drive", IDC_S_GRP1, 4, 2, 292, 104
-    LTEXT           "Client ID", -1, 10, 16, 50, 8
-    EDITTEXT        IDC_CID, 62, 14, 228, 12, ES_AUTOHSCROLL
-    LTEXT           "Client secret", -1, 10, 32, 50, 8
-    EDITTEXT        IDC_CSEC, 62, 30, 228, 12, ES_AUTOHSCROLL | ES_PASSWORD
-    PUSHBUTTON      "Connect", IDC_LOGIN, 62, 46, 90, 14
-    PUSHBUTTON      "Sign out", IDC_LOGOUT, 156, 46, 60, 14
-    LTEXT           "", IDC_AUTHTXT, 10, 64, 280, 22
-    LTEXT           "", IDC_S_CODE, 10, 86, 280, 16
-    GROUPBOX        "Behaviour", IDC_S_GRP2, 4, 110, 292, 116
-    LTEXT           "Backups of each game on Drive:", IDC_S_KEEP, 10, 124, 150, 8
-    EDITTEXT        IDC_KEEP, 162, 122, 30, 12, ES_NUMBER
-    LTEXT           "Folder size limit (MB, 0 = none):", IDC_S_MAXMB, 10, 140, 150, 8
-    EDITTEXT        IDC_MAXMB, 162, 138, 40, 12, ES_NUMBER
-    LTEXT           "Check for changes every (min, 0 = off):", IDC_S_AUTO, 10, 156, 150, 8
-    EDITTEXT        IDC_AUTOMIN, 162, 154, 30, 12, ES_NUMBER
-    LTEXT           "Skip (patterns; Name\\ = folder):", IDC_S_EXCL, 10, 172, 150, 8
-    EDITTEXT        IDC_EXCLUDE, 10, 182, 280, 12, ES_AUTOHSCROLL
-    AUTOCHECKBOX    "Start with Windows", IDC_CB_START, 10, 198, 130, 10
-    AUTOCHECKBOX    "Start hidden in the tray", IDC_CB_MIN, 146, 198, 140, 10
-    PUSHBUTTON      "Show hidden", IDC_UNHIDE, 10, 210, 60, 12
-    PUSHBUTTON      "Safety copies", IDC_SAFETY, 74, 210, 60, 12
-    PUSHBUTTON      "Log", IDC_LOGFILE, 138, 210, 40, 12
-    DEFPUSHBUTTON   "Save", IDOK, 184, 232, 54, 14
-    PUSHBUTTON      "Cancel", IDCANCEL, 242, 232, 54, 14
+    GROUPBOX        "Google Drive", IDC_S_GRP1, 4, 2, 184, 150
+    LTEXT           "Client ID", -1, 10, 14, 100, 8
+    EDITTEXT        IDC_CID, 10, 23, 172, 12, ES_AUTOHSCROLL
+    LTEXT           "Client secret", -1, 10, 39, 100, 8
+    EDITTEXT        IDC_CSEC, 10, 48, 172, 12, ES_AUTOHSCROLL | ES_PASSWORD
+    PUSHBUTTON      "Connect", IDC_LOGIN, 10, 64, 84, 14
+    PUSHBUTTON      "Sign out", IDC_LOGOUT, 98, 64, 60, 14
+    LTEXT           "", IDC_AUTHTXT, 10, 82, 172, 40
+    LTEXT           "", IDC_S_CODE, 10, 124, 172, 22
+    GROUPBOX        "Behaviour", IDC_S_GRP2, 192, 2, 184, 150
+    LTEXT           "Backups of each game:", IDC_S_KEEP, 198, 16, 130, 8
+    EDITTEXT        IDC_KEEP, 330, 14, 30, 12, ES_NUMBER
+    LTEXT           "Size limit (MB, 0 = none):", IDC_S_MAXMB, 198, 32, 130, 8
+    EDITTEXT        IDC_MAXMB, 330, 30, 40, 12, ES_NUMBER
+    LTEXT           "Check changes every (min):", IDC_S_AUTO, 198, 48, 130, 8
+    EDITTEXT        IDC_AUTOMIN, 330, 46, 30, 12, ES_NUMBER
+    AUTOCHECKBOX    "Back up after a game closes", IDC_CB_EXIT, 198, 66, 172, 10
+    AUTOCHECKBOX    "Don't upload while a game runs", IDC_CB_PAUSE, 198, 80, 172, 10
+    AUTOCHECKBOX    "Start with Windows", IDC_CB_START, 198, 94, 172, 10
+    AUTOCHECKBOX    "Start hidden in the tray", IDC_CB_MIN, 198, 108, 172, 10
+    LTEXT           "Skip:", IDC_S_EXCL, 4, 156, 372, 8
+    EDITTEXT        IDC_EXCLUDE, 4, 166, 372, 12, ES_AUTOHSCROLL
+    LTEXT           "Game folders:", IDC_S_GDIRS, 4, 182, 372, 8
+    EDITTEXT        IDC_GAMEDIRS, 4, 192, 372, 12, ES_AUTOHSCROLL
+    PUSHBUTTON      "Show hidden", IDC_UNHIDE, 4, 212, 60, 14
+    PUSHBUTTON      "Safety copies", IDC_SAFETY, 68, 212, 60, 14
+    PUSHBUTTON      "Log", IDC_LOGFILE, 132, 212, 40, 14
+    DEFPUSHBUTTON   "Save", IDOK, 266, 212, 52, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 322, 212, 54, 14
 END
 
 IDD_BACKUPS DIALOGEX 0, 0, 280, 200

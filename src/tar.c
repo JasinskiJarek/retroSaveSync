@@ -9,6 +9,7 @@ typedef struct {
     os_file f;
     char *buf;
     const char *excl;
+    const char *overlay;             /* VirtualStore: pliki stąd zastępują te z oryginału */
     char rel[PATHMAX];
     uint64_t done, total, shown;
     prog_fn prog;
@@ -83,6 +84,8 @@ static int pack_cb(void *ctx, const char *dir, const os_dirent *e) {
         fmt(name, sizeof name, "data/%s/", w->rel);
         tw_header(w, name, 0, e->mtime, '5');
         os_list(p, pack_cb, w);
+    } else if (overlay_has(w->overlay, w->rel)) {
+        /* nowsza wersja w VirtualStore - trafi do archiwum z drugiego przebiegu */
     } else {
         os_file f = os_open_read(p);
         if (!f) {
@@ -141,7 +144,9 @@ int tar_pack(const entry_t *e, const char *tar_path, prog_fn prog, char *err, si
         sb_free(&m);
     }
     tw_header(w, "data/", 0, os_now(), '5');
-    os_list(e->path, pack_cb, w);
+    w->overlay = e->vpath[0] ? e->vpath : NULL;
+    if (os_is_dir(e->path)) os_list(e->path, pack_cb, w);
+    if (!w->err && e->vpath[0]) { w->overlay = NULL; w->rel[0] = 0; os_list(e->vpath, pack_cb, w); }
     if (!w->err) {
         char *z = (char *)calloc(1, BLK * 2);
         if (z) { tw_write(w, z, BLK * 2); free(z); }

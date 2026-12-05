@@ -261,6 +261,15 @@ static void update_status(void) {
     EnableWindow(GetDlgItem(g_hwnd, IDC_SYNC_ALL), ok);
     EnableWindow(GetDlgItem(g_hwnd, IDC_RESTORE), ok && !st.busy);
     HWND pr = GetDlgItem(g_hwnd, IDC_PROGRESS);
+    char gm[200] = "";
+    if (st.game[0]) {
+        fmt(gm, sizeof gm, TR("Game running: %s", "Działa gra: %s"), st.game);
+        if (st.deferred) {
+            char d[80];
+            fmt(d, sizeof d, TR(" - %d job(s) wait for it to close", " - %d zad. czeka na jej zamknięcie"), st.deferred);
+            str_cat(gm, d, sizeof gm);
+        }
+    }
     if (st.busy) {
         if (st.total) {
             char d[32], tt[32];
@@ -277,6 +286,7 @@ static void update_status(void) {
     } else {
         char nb[256];
         if (st.error[0]) fmt(t, sizeof t, TR("Error: %s", "Błąd: %s"), st.error);
+        else if (gm[0]) str_cpy(t, gm, sizeof t);
         else if (engine_last_notice(nb, sizeof nb)[0]) str_cpy(t, nb, sizeof t);
         else str_cpy(t, TR("Ready", "Gotowe"), sizeof t);
         ShowWindow(pr, SW_HIDE);
@@ -475,10 +485,15 @@ static void open_backups(bool del) {
 static void settings_texts(HWND h) {
     static const struct { int id; const char *en, *pl; } T[] = {
         { IDC_S_GRP2, "Behaviour", "Działanie" },
-        { IDC_S_KEEP, "Backups of each game on Drive:", "Kopie każdej gry na Drive:" },
-        { IDC_S_MAXMB, "Folder size limit (MB, 0 = none):", "Limit rozmiaru folderu (MB, 0 = brak):" },
-        { IDC_S_AUTO, "Check for changes every (min, 0 = off):", "Sprawdzaj zmiany co (min, 0 = wył.):" },
-        { IDC_S_EXCL, "Skip (patterns; Name\\ = whole folder):", "Pomijaj (wzorce; Nazwa\\ = cały folder):" },
+        { IDC_S_KEEP, "Backups of each game:", "Kopie każdej gry:" },
+        { IDC_S_MAXMB, "Size limit (MB, 0 = none):", "Limit rozmiaru (MB, 0 = brak):" },
+        { IDC_S_AUTO, "Check changes every (min, 0 = off):", "Sprawdzaj zmiany co (min, 0 = wył.):" },
+        { IDC_S_EXCL, "Skip in backups (patterns separated by ;  Name\\ = whole folder):",
+                      "Pomijaj w kopiach (wzorce rozdzielone ;  Nazwa\\ = cały folder):" },
+        { IDC_S_GDIRS, "Folders with installed games (separated by ;) - a program started from them counts as a game:",
+                       "Foldery z zainstalowanymi grami (rozdzielone ;) - program uruchomiony z nich to gra:" },
+        { IDC_CB_EXIT, "Back up after a game closes", "Kopia po zamknięciu gry" },
+        { IDC_CB_PAUSE, "Don't upload while a game runs", "Nie wysyłaj, gdy działa gra" },
         { IDC_CB_START, "Start with Windows", "Uruchamiaj z Windows" },
         { IDC_CB_MIN, "Start hidden in the tray", "Uruchamiaj ukryty w zasobniku" },
         { IDC_UNHIDE, "Show hidden", "Pokaż ukryte" },
@@ -538,6 +553,9 @@ static INT_PTR CALLBACK settings_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         SetDlgItemInt(h, IDC_MAXMB, (UINT)g_cfg.max_mb, FALSE);
         SetDlgItemInt(h, IDC_AUTOMIN, (UINT)g_cfg.auto_min, FALSE);
         set_text(h, IDC_EXCLUDE, g_cfg.exclude);
+        set_text(h, IDC_GAMEDIRS, g_cfg.gamedirs);
+        CheckDlgButton(h, IDC_CB_EXIT, g_cfg.auto_exit ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(h, IDC_CB_PAUSE, g_cfg.pause_gaming ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(h, IDC_CB_START, g_cfg.start_win ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(h, IDC_CB_MIN, g_cfg.start_min ? BST_CHECKED : BST_UNCHECKED);
         settings_auth(h);
@@ -584,14 +602,18 @@ static INT_PTR CALLBACK settings_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             BOOL o1, o2, o3;
             UINT keep = GetDlgItemInt(h, IDC_KEEP, &o1, FALSE), mb = GetDlgItemInt(h, IDC_MAXMB, &o2, FALSE),
                  am = GetDlgItemInt(h, IDC_AUTOMIN, &o3, FALSE);
-            char ex[512];
+            char ex[512], gd[512];
             get_text(h, IDC_EXCLUDE, ex, sizeof ex);
+            get_text(h, IDC_GAMEDIRS, gd, sizeof gd);
             os_lock_on(g_cfg_lock);
             if (o1 && keep >= 1 && keep <= 50) g_cfg.keep = (int)keep;
             if (o2) g_cfg.max_mb = (int)mb;
             if (o3) g_cfg.auto_min = am > 1440 ? 1440 : (int)am;
             bool excl_changed = strcmp(ex, g_cfg.exclude) != 0;
             str_cpy(g_cfg.exclude, ex[0] ? ex : EXCL_DEFAULT, sizeof g_cfg.exclude);
+            str_cpy(g_cfg.gamedirs, gd, sizeof g_cfg.gamedirs);
+            g_cfg.auto_exit = IsDlgButtonChecked(h, IDC_CB_EXIT) == BST_CHECKED;
+            g_cfg.pause_gaming = IsDlgButtonChecked(h, IDC_CB_PAUSE) == BST_CHECKED;
             g_cfg.start_win = IsDlgButtonChecked(h, IDC_CB_START) == BST_CHECKED;
             g_cfg.start_min = IsDlgButtonChecked(h, IDC_CB_MIN) == BST_CHECKED;
             bool sw = g_cfg.start_win, sm = g_cfg.start_min;

@@ -2,6 +2,11 @@
 #include "app.h"
 
 typedef struct { jobtype_t type; char id[IDLEN]; char arg[128]; } job_t;
+#ifdef _WIN32
+static const char *getenv_ms(const char *n) { (void)n; return NULL; }
+#else
+#define getenv_ms getenv
+#endif
 #define QMAX 256
 
 static entry_t *g_entries, *g_local;
@@ -18,6 +23,10 @@ static volatile int g_login_cancel;
 static char g_notice[256];
 typedef struct { char id[IDLEN]; char path[PATHMAX]; } rtarget_t;
 static rtarget_t g_rt[4];
+static job_t g_deferred[64];                 /* zadania odłożone do zamknięcia gry */
+static int g_ndeferred;
+static volatile int g_game_running;
+static int g_watch_ms = 4000, g_exit_delay_ms = 5000;
 
 static void ui(int what) { if (g_ui) g_ui(what); }
 
@@ -63,6 +72,9 @@ void engine_status(status_t *st) {
     os_lock_on(e_lock);
     *st = g_st;
     os_lock_off(e_lock);
+    os_lock_on(q_lock);
+    st->deferred = g_ndeferred;
+    os_lock_off(q_lock);
 }
 
 static void entry_state(const char *id, int state, const char *msg) {
@@ -227,6 +239,116 @@ static bool take_target(const char *id, char *out) {
 
 void engine_cancel_login(void) { g_login_cancel = 1; }
 
+/* ---- wykrywanie gier: proces z folderu gry ---- */
+static bool is_bin_dir(const char *name) {
+    static const char *B[] = { "bin", "binaries", "system", "x86", "win32", "exe", "game", "release" };
+    for (size_t i = 0; i < sizeof B / sizeof B[0]; i++) if (!str_icmp(name, B[i])) return true;
+    return false;
+}
+
+typedef struct { char (*paths)[PATHMAX]; int n; char dirs[512]; char found[96]; int count; } gscan_t;
+
+static bool exe_is_game(gscan_t *g, const char *exe) {
+    if (path_inside(exe, g_dir)) return false;                         /* sam program */
+    /* 1. foldery z grami z Ustawień */
+    for (const char *p = g->dirs; *p; ) {
+        while (*p == ';' || *p == ' ') p++;
+        const char *e = p;
+        while (*e && *e != ';') e++;
+        if (e > p && e - p < PATHMAX) {
+            char d[PATHMAX];
+            memcpy(d, p, (size_t)(e - p));
+            d[e - p] = 0;
+            if (path_inside(exe, d)) return true;
+        }
+        p = e;
+    }
+    /* 2. exe leży w folderze, w którym są save'y gry z listy (stare gry: C:\GRY\GRA\GRA.EXE + C:\GRY\GRA\SAVE) */
+    char dir[PATHMAX];
+    str_cpy(dir, exe, sizeof dir);
+    char *sl = strrchr(dir, OS_SEP);
+    if (!sl) return false;
+    *sl = 0;
+    char up[PATHMAX] = "";
+    if (is_bin_dir(path_name(dir))) {                                   /* GRA\BIN\GRA.EXE */
+        str_cpy(up, dir, sizeof up);
+        char *s2 = strrchr(up, OS_SEP);
+        if (s2 && strchr(up, OS_SEP) != s2) *s2 = 0; else up[0] = 0;
+    }
+    for (int i = 0; i < g->n; i++)
+        if (path_inside(g->paths[i], dir) || (up[0] && path_inside(g->paths[i], up))) return true;
+    return false;
+}
+
+static int proc_cb(void *ctx, uint32_t pid, const char *exe) {
+    (void)pid;
+    gscan_t *g = (gscan_t *)ctx;
+    if (exe_is_game(g, exe)) { if (!g->count++) str_cpy(g->found, path_name(exe), sizeof g->found); }
+    return 0;
+}
+
+static void release_deferred(void) {
+    job_t tmp[64];
+    os_lock_on(q_lock);
+    int n = g_ndeferred;
+    memcpy(tmp, g_deferred, sizeof(job_t) * (size_t)n);
+    g_ndeferred = 0;
+    os_lock_off(q_lock);
+    if (n) log_w(TR("Game closed - resuming %d postponed job(s)", "Gra zamknięta - wznawiam %d odłożonych zadań"), n);
+    for (int i = 0; i < n; i++) push(&tmp[i]);
+}
+
+static void watcher(void *arg) {
+    (void)arg;
+    bool was = false;
+    uint32_t closed_at = 0;
+    for (;;) {
+        os_sleep(g_watch_ms);
+        gscan_t g;
+        memset(&g, 0, sizeof g);
+        os_lock_on(e_lock);
+        g.paths = (char (*)[PATHMAX])malloc(sizeof(*g.paths) * (size_t)(g_nlocal + 1));
+        for (int i = 0; g.paths && i < g_nlocal; i++) str_cpy(g.paths[g.n++], g_local[i].path, PATHMAX);
+        os_lock_off(e_lock);
+        os_lock_on(g_cfg_lock);
+        str_cpy(g.dirs, g_cfg.gamedirs, sizeof g.dirs);
+        os_lock_off(g_cfg_lock);
+        if (os_processes(proc_cb, &g) < 0) { free(g.paths); return; }        /* system bez listy procesów */
+        free(g.paths);
+        bool now = g.count > 0;
+        os_lock_on(e_lock);
+        bool changed = strcmp(g_st.game, now ? g.found : "") != 0;
+        str_cpy(g_st.game, now ? g.found : "", sizeof g_st.game);
+        os_lock_off(e_lock);
+        g_game_running = now;
+        if (now && !was) log_w(TR("Game started: %s", "Uruchomiono grę: %s"), g.found);
+        if (!now && was) { log_w(TR("Game closed", "Gra zamknięta")); closed_at = os_ticks(); }
+        if (!now && closed_at && os_ticks() - closed_at >= (uint32_t)g_exit_delay_ms) {   /* gra dokończyła zapis */
+            closed_at = 0;
+            release_deferred();
+            if (g_cfg.auto_exit && drive_logged_in()) engine_enqueue(JOB_SYNC_CHANGED, NULL, NULL);
+        }
+        if (now) closed_at = 0;
+        was = now;
+        if (changed) ui(1);
+    }
+}
+
+static bool should_defer(const job_t *j) {
+    bool sync = j->type == JOB_SYNC_ONE || j->type == JOB_SYNC_CHANGED || j->type == JOB_SYNC_ALL;
+    return sync && g_cfg.pause_gaming && g_game_running;
+}
+
+static void defer(const job_t *j) {
+    os_lock_on(q_lock);
+    bool dup = false;
+    for (int i = 0; i < g_ndeferred; i++) dup |= g_deferred[i].type == j->type && !strcmp(g_deferred[i].id, j->id);
+    if (!dup && g_ndeferred < 64) g_deferred[g_ndeferred++] = *j;
+    os_lock_off(q_lock);
+    if (j->type == JOB_SYNC_ONE) entry_state(j->id, ST_QUEUED, TR("Waiting for the game to close", "Czeka na zamknięcie gry"));
+    ui(1);
+}
+
 bool engine_idle(void) {
     os_lock_on(q_lock);
     bool idle = !q_len;
@@ -369,10 +491,21 @@ static void do_restore(const char *id, const char *file_id) {
     char target[PATHMAX], m[300], err[256] = "", tar[PATHMAX], safety[PATHMAX];
     bool moved = take_target(id, target);
     if (!find_entry(id, &e)) return;
+    if (g_game_running) { entry_state(id, ST_ERROR, TR("Close the game before restoring", "Zamknij grę przed przywracaniem")); return; }
     if (moved && str_icmp(target, e.path)) {
         log_w(TR("Restoring %s to another folder: %s (was %s)", "Przywracanie %s do innego folderu: %s (było %s)"), e.name, target, e.path);
         str_cpy(e.path, target, sizeof e.path);
     } else moved = false;
+    /* Vista+: folder w Program Files - gra czyta save'y z VirtualStore, a SaveSync (bez praw administratora)
+     * i tak nie może pisać do Program Files: przywracanie do VirtualStore */
+    entry_t view = e;                                   /* to, co widzi gra: oryginał + nakładka */
+    char vs[PATHMAX];
+    if (os_virtual_store(e.path, vs, sizeof vs) && !os_can_write(e.path)) {   /* UAC wyłączony = pisze się normalnie */
+        log_w(TR("%s: restoring into the Windows VirtualStore: %s", "%s: przywracanie do VirtualStore Windows: %s"), e.name, vs);
+        str_cpy(view.vpath, vs, sizeof view.vpath);
+        str_cpy(e.path, vs, sizeof e.path);
+    } else view.vpath[0] = 0;
+    e.vpath[0] = 0;
     if (!e.path[0]) { entry_state(id, ST_ERROR, TR("Unknown target folder", "Nieznany folder docelowy")); return; }
     tmp_path(tar, sizeof tar, "restore.tar");
     entry_state(id, ST_WORKING, TR("Downloading...", "Pobieranie..."));
@@ -391,10 +524,10 @@ static void do_restore(const char *id, const char *file_id) {
     int rc = tar_restore(&e, tar, safety, progress, err, sizeof err);
     os_remove(tar);
     if (rc) { entry_state(id, ST_ERROR, err); fmt(m, sizeof m, "%s: %s", e.name, err); notice(m); return; }
-    entry_fingerprint(&e);
+    entry_fingerprint(&view);
     os_lock_on(g_cfg_lock);
     synced_t *s = cfg_synced(e.id, true);
-    if (s) { s->fp = e.fp; s->ts = os_now(); }
+    if (s) { s->fp = view.fp; s->ts = os_now(); }
     os_lock_off(g_cfg_lock);
     do_scan();
     bool found = false;
@@ -403,7 +536,7 @@ static void do_restore(const char *id, const char *file_id) {
     os_lock_off(e_lock);
     if (moved || !found) {                       /* zapamiętaj folder (ten sam identyfikator = ta sama historia kopii) */
         os_lock_on(g_cfg_lock);
-        cfg_add_game(e.name, e.path, e.id);
+        cfg_add_game(e.name, view.path, e.id);
         os_lock_off(g_cfg_lock);
     }
     config_save();
@@ -451,8 +584,9 @@ static void do_delete_local(const char *id, bool force) {
         return;
     }
     set_op(TR("Deleting the local save...", "Usuwanie lokalnego save'a..."));
+    if (e.vpath[0]) os_rm_rf(e.vpath);
     os_rm_rf(e.path);
-    if (os_exists(e.path)) {
+    if (os_exists(e.path) || (e.vpath[0] && os_exists(e.vpath))) {
         fmt(m, sizeof m, TR("Could not delete the folder (in use?): %s", "Nie udało się usunąć folderu (w użyciu?): %s"), e.path);
         entry_state(id, ST_ERROR, m);
         return;
@@ -491,12 +625,14 @@ static void worker(void *arg) {
         if (!pop(&j)) {
             os_event_wait(q_ev, 30000);
             int am = g_cfg.auto_min;
-            if (am > 0 && drive_logged_in() && os_ticks() - last_auto >= (uint32_t)am * 60000u) {
+            if (am > 0 && drive_logged_in() && !g_game_running && os_ticks() - last_auto >= (uint32_t)am * 60000u) {
                 last_auto = os_ticks();
                 engine_enqueue(JOB_SYNC_CHANGED, NULL, NULL);
             }
             continue;
         }
+        if (should_defer(&j)) { defer(&j); continue; }
+        os_low_priority(g_game_running);              /* w trakcie gry: najniższy priorytet procesora */
         os_lock_on(e_lock);
         g_st.busy = true;
         g_st.error[0] = 0;
@@ -532,5 +668,9 @@ void engine_start(void (*notify_ui)(int)) {
     q_ev = os_event_new();
     engine_enqueue(JOB_SCAN, NULL, NULL);
     if (drive_logged_in()) engine_enqueue(JOB_USAGE, NULL, NULL);
+    const char *w = getenv_ms("SSR_WATCH_MS"), *d = getenv_ms("SSR_EXIT_DELAY_MS");
+    if (w) g_watch_ms = (int)parse_int(w);
+    if (d) g_exit_delay_ms = (int)parse_int(d);
     os_thread(worker, NULL);
+    os_thread(watcher, NULL);
 }

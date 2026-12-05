@@ -5,7 +5,7 @@
 #include "http.h"
 
 #define APP_NAME    "SaveSync Retro"
-#define APP_VERSION "0.1.0"
+#define APP_VERSION "0.3.0"
 #define DRIVE_FOLDER "SaveSync Retro"
 #define IDLEN       20
 #define MAX_GAMES   256
@@ -26,6 +26,9 @@ typedef struct {
     int  max_mb;                /* limit rozmiaru folderu (0 = brak) */
     int  auto_min;              /* co ile minut sprawdzać zmiany (0 = tylko ręcznie) */
     int  start_win, start_min;  /* autostart, start w zasobniku */
+    int  auto_exit;             /* kopia zmienionych save'ów po zamknięciu gry */
+    int  pause_gaming;          /* nie wysyłaj, gdy działa gra (na słabym komputerze TLS zabiera procesor) */
+    char gamedirs[512];         /* foldery z zainstalowanymi grami, rozdzielone ";" */
     char exclude[512];
     game_t   games[MAX_GAMES];   int ngames;
     char     hidden[MAX_GAMES][IDLEN]; int nhidden;
@@ -58,6 +61,7 @@ typedef struct {
     char name[96];
     char source[48];
     char path[PATHMAX];
+    char vpath[PATHMAX];        /* Vista+: VirtualStore z nowszymi save'ami (nakładka na path); puste = brak */
     bool remote;                /* tylko na Drive */
     bool manual;                /* dodana ręcznie */
     uint64_t fp, size;
@@ -72,7 +76,8 @@ typedef struct {
 int  locate_saves(entry_t **out);            /* malloc */
 void entry_fingerprint(entry_t *e);
 bool path_excluded(const char *excl, const char *name, bool dir);
-bool path_is_standard(const char *path);    /* Moje dokumenty\My Games, Saved Games - przywracanie bez pytania */
+bool path_is_standard(const char *path);
+bool overlay_has(const char *overlay, const char *rel);    /* Moje dokumenty\My Games, Saved Games - przywracanie bez pytania */
 
 /* ---- archiwum tar (zgodne z 7-Zip/WinRAR) ---- */
 typedef void (*prog_fn)(uint64_t done, uint64_t total);
@@ -105,6 +110,8 @@ typedef struct {
     bool usage_ok;
     uint64_t drive_bytes, quota_used, quota_limit;
     int drive_files;
+    char game[96];              /* uruchomiona gra (nazwa exe) */
+    int deferred;               /* zadania czekające na zamknięcie gry */
 } status_t;
 
 void engine_start(void (*notify_ui)(int what));   /* what: 1 = status, 2 = lista, 3 = komunikat w zasobniku */

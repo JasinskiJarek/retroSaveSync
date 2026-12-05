@@ -45,6 +45,10 @@
 #define IDC_S_AUTO     1124
 #define IDC_S_EXCL     1125
 #define IDC_S_CODE     1126
+#define IDC_CB_EXIT    1127
+#define IDC_CB_PAUSE   1128
+#define IDC_GAMEDIRS   1129
+#define IDC_S_GDIRS    1130
 
 #define IDC_BINFO      1201
 #define IDC_BLIST      1202
