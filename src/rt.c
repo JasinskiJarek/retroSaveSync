@@ -240,7 +240,7 @@ void fmt_size(uint64_t b, char *out, size_t n) {
     } else if (b >= 1048576ull) {
         uint64_t t = b * 10 / 1048576ull;
         fmt(out, n, "%llu.%llu MB", (unsigned long long)(t / 10), (unsigned long long)(t % 10));
-    } else fmt(out, n, "%llu KB", (unsigned long long)(b / 1024 ? b / 1024 : 1));
+    } else fmt(out, n, "%llu KB", (unsigned long long)(b == 0 ? 0 : b / 1024 ? b / 1024 : 1));   /* puste = 0 KB */
 }
 
 /* ---- bufor napisu ---- */
