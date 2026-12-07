@@ -28,6 +28,42 @@ int main(int argc, char **argv) {
     engine_start(cb);
     wait_idle();
     dump("start");
+    if (!strcmp(step, "detect")) {                                      /* czy proces z $SSR_PROCS uznano za grę */
+        usleep(800000);
+        status_t st; engine_status(&st); printf("game='%s'\n", st.game);
+        return 0;
+    }
+    if (!strcmp(step, "game")) {
+        char err[200]; drive_file_t f[10];
+        usleep(800000);
+        status_t st; engine_status(&st); printf("game=%s\n", st.game);
+        FILE *x = fopen(getenv("SSR_CHANGE2"), "a"); fputs("ingame\n", x); fclose(x);
+        engine_enqueue(JOB_SCAN, NULL, NULL); wait_idle();
+        int before = drive_list(idof("Old Game"), f, 10, err, sizeof err);
+        engine_enqueue(JOB_SYNC_CHANGED, NULL, NULL); usleep(500000);
+        engine_status(&st); printf("while game: deferred=%d backups=%d\n", st.deferred, drive_list(idof("Old Game"), f, 10, err, sizeof err));
+        x = fopen(getenv("SSR_PROCS"), "w"); fclose(x);                     /* gra zamknięta */
+        usleep(2500000); wait_idle();
+        engine_status(&st); printf("after exit: game='%s' deferred=%d backups %d -> %d\n", st.game, st.deferred, before,
+                                   drive_list(idof("Old Game"), f, 10, err, sizeof err));
+        dump("after game");
+        return 0;
+    }
+    if (!strcmp(step, "vstore")) {
+        char err[200]; drive_file_t f[10];
+        dump("vstore start");
+        char id[IDLEN]; str_cpy(id, idof("Old3"), IDLEN);
+        engine_enqueue(JOB_SYNC_ONE, id, NULL); wait_idle();
+        int n = drive_list(id, f, 10, err, sizeof err);
+        printf("Old3 backups=%d\n", n);
+        drive_download(f[0].id, "/tmp/ssr/old3.tar", NULL, err, sizeof err);
+        system("tar tf /tmp/ssr/old3.tar | grep -v '/$'; echo -n 'save1 w kopii: '; tar xOf /tmp/ssr/old3.tar data/save1.dat");
+        os_rm_rf(getenv("SSR_VS_DIR"));
+        engine_enqueue(JOB_SCAN, NULL, NULL); wait_idle();
+        engine_enqueue(JOB_RESTORE, id, f[0].id); wait_idle();
+        dump("after vstore restore");
+        return 0;
+    }
     if (!strcmp(step, "login")) {
         engine_enqueue(JOB_LOGIN, NULL, NULL); usleep(300000);
         status_t st; engine_status(&st); printf("code=%s url=%s\n", st.user_code, st.verify_url);
