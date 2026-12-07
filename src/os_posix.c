@@ -234,6 +234,12 @@ bool os_virtual_store(const char *path, char *out, size_t n) {
     return true;
 }
 
+/* testy: $SSR_GAME_ROOTS = lista folderów z grami */
+void os_game_roots(char *out, size_t n) {
+    const char *r = getenv("SSR_GAME_ROOTS");
+    str_cpy(out, r ? r : "", n);
+}
+
 void os_entropy(void *buf, size_t n) {
     FILE *f = fopen("/dev/urandom", "rb");
     if (f) { if (fread(buf, 1, n, f) != n) memset(buf, 0, n); fclose(f); }

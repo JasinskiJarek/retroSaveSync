@@ -246,11 +246,68 @@ static bool is_bin_dir(const char *name) {
     return false;
 }
 
-typedef struct { char (*paths)[PATHMAX]; int n; char dirs[512]; char found[96]; int count; } gscan_t;
+typedef struct { char (*paths)[PATHMAX]; int n; char dirs[512]; const char *roots; char found[96]; int count; } gscan_t;
+
+static bool in_list(const char *exe, const char *list) {             /* exe w jednym z folderów "a;b;c" */
+    for (const char *p = list; *p; ) {
+        while (*p == ';' || *p == ' ') p++;
+        const char *e = p;
+        while (*e && *e != ';') e++;
+        if (e > p && e - p < PATHMAX) {
+            char d[PATHMAX];
+            memcpy(d, p, (size_t)(e - p));
+            d[e - p] = 0;
+            if (path_inside(exe, d)) return true;
+        }
+        p = e;
+    }
+    return false;
+}
+
+/* same litery i cyfry, małe: "Far Cry" -> "farcry" */
+static void norm_name(const char *s, size_t len, char *out, size_t n) {
+    size_t o = 0;
+    for (size_t i = 0; i < len && s[i] && o + 1 < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80) out[o++] = (char)chr_lower(c);
+    }
+    out[o] = 0;
+}
+
+/* exe leży w folderze o nazwie folderu z save'ami albo sam się tak nazywa:
+ * My Games\Far Cry  <->  C:\Program Files\Ubisoft\Far Cry\Bin32\FarCry.exe */
+static bool name_match(const char *exe, const char *save) {
+    static const char *const GENERIC[] = {
+        "save", "saves", "savegame", "savegames", "saved", "savedgames", "profile", "profiles", "data", "user",
+        "users", "config", "settings", "mygames", "games", "game", "steam", "microsoft", "windows",
+    };
+    char key[96], part[96];
+    norm_name(path_name(save), (size_t)-1, key, sizeof key);
+    if (strlen(key) < 4) return false;
+    for (size_t i = 0; i < sizeof GENERIC / sizeof GENERIC[0]; i++) if (!strcmp(key, GENERIC[i])) return false;
+    for (const char *p = exe; *p; ) {
+        while (*p == '\\' || *p == '/') p++;
+        const char *e = p;
+        while (*e && *e != '\\' && *e != '/') e++;
+        size_t len = (size_t)(e - p);
+        if (!*e) { const char *dot = strrchr(p, '.'); if (dot) len = (size_t)(dot - p); }   /* nazwa pliku bez .exe */
+        norm_name(p, len, part, sizeof part);
+        if (!strcmp(part, key)) return true;
+        p = e;
+    }
+    return false;
+}
 
 static bool exe_is_game(gscan_t *g, const char *exe) {
     if (path_inside(exe, g_dir)) return false;                         /* sam program */
-    /* 1. foldery z grami z Ustawień */
+    static const char *const NOT_GAME[] = { "\\steamworks shared\\", "\\_commonredist\\", "\\redist\\", "\\directx\\" };
+    char bs[PATHMAX];
+    str_cpy(bs, exe, sizeof bs);
+    for (char *c = bs; *c; c++) if (*c == '/') *c = '\\';
+    for (size_t i = 0; i < sizeof NOT_GAME / sizeof NOT_GAME[0]; i++) if (str_istr(bs, NOT_GAME[i])) return false;
+    /* 1. typowe foldery z grami (Steam, X:\Games, Program Files\EA Games...) */
+    if (g->roots && in_list(exe, g->roots)) return true;
+    /* 2. foldery z grami z Ustawień */
     for (const char *p = g->dirs; *p; ) {
         while (*p == ';' || *p == ' ') p++;
         const char *e = p;
@@ -263,7 +320,7 @@ static bool exe_is_game(gscan_t *g, const char *exe) {
         }
         p = e;
     }
-    /* 2. exe leży w folderze, w którym są save'y gry z listy (stare gry: C:\GRY\GRA\GRA.EXE + C:\GRY\GRA\SAVE) */
+    /* 3. exe leży w folderze, w którym są save'y gry z listy (stare gry: C:\GRY\GRA\GRA.EXE + C:\GRY\GRA\SAVE) */
     char dir[PATHMAX];
     str_cpy(dir, exe, sizeof dir);
     char *sl = strrchr(dir, OS_SEP);
@@ -277,6 +334,8 @@ static bool exe_is_game(gscan_t *g, const char *exe) {
     }
     for (int i = 0; i < g->n; i++)
         if (path_inside(g->paths[i], dir) || (up[0] && path_inside(g->paths[i], up))) return true;
+    /* 4. ścieżka exe zawiera nazwę folderu z save'ami gry z listy (save'y w My Games / Saved Games, gra gdzie indziej) */
+    for (int i = 0; i < g->n; i++) if (name_match(exe, g->paths[i])) return true;
     return false;
 }
 
@@ -301,11 +360,17 @@ static void release_deferred(void) {
 static void watcher(void *arg) {
     (void)arg;
     bool was = false;
-    uint32_t closed_at = 0;
+    uint32_t closed_at = 0, roots_at = 0;
+    static char roots[2048];
     for (;;) {
         os_sleep(g_watch_ms);
+        if (!roots_at || os_ticks() - roots_at > 10u * 60 * 1000) {      /* foldery z grami: co 10 minut */
+            os_game_roots(roots, sizeof roots);
+            roots_at = os_ticks() | 1;
+        }
         gscan_t g;
         memset(&g, 0, sizeof g);
+        g.roots = roots;
         os_lock_on(e_lock);
         g.paths = (char (*)[PATHMAX])malloc(sizeof(*g.paths) * (size_t)(g_nlocal + 1));
         for (int i = 0; g.paths && i < g_nlocal; i++) str_cpy(g.paths[g.n++], g_local[i].path, PATHMAX);

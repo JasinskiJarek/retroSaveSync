@@ -5,7 +5,7 @@
 #include "http.h"
 
 #define APP_NAME    "SaveSync Retro"
-#define APP_VERSION "0.3.0"
+#define APP_VERSION "0.3.1"
 #define DRIVE_FOLDER "SaveSync Retro"
 #define IDLEN       20
 #define MAX_GAMES   256

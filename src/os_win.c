@@ -465,6 +465,93 @@ bool os_virtual_store(const char *path, char *out, size_t n) {
     return true;
 }
 
+/* ---- foldery z grami (wykrywanie uruchomionej gry) ---- */
+static bool reg_str(HKEY root, const char *key, const char *name, char *out, DWORD n) {
+    HKEY k;
+    DWORD type = 0, sz = n;
+    bool ok = false;
+    if (RegOpenKeyExA(root, key, 0, KEY_READ, &k) == ERROR_SUCCESS) {
+        ok = RegQueryValueExA(k, name, NULL, &type, (BYTE *)out, &sz) == ERROR_SUCCESS && type == REG_SZ && out[0];
+        RegCloseKey(k);
+    }
+    return ok;
+}
+
+static void root_add(char *out, size_t n, const char *base, const char *sub) {     /* base i sub w UTF-8 */
+    char p[PATHMAX];
+    if (sub) path_join(p, sizeof p, base, sub); else str_cpy(p, base, sizeof p);
+    for (char *c = p; *c; c++) if (*c == '/') *c = '\\';
+    size_t l = strlen(p);
+    while (l > 3 && p[l - 1] == '\\') p[--l] = 0;
+    if (!os_is_dir(p)) return;
+    for (const char *q = out; *q; ) {                                   /* bez powtórzeń */
+        const char *e = strchr(q, ';');
+        size_t ql = e ? (size_t)(e - q) : strlen(q);
+        if (ql == l && !str_nicmp(q, p, l)) return;
+        q += ql + (e ? 1 : 0);
+    }
+    size_t ol = strlen(out);
+    if (ol + l + 2 >= n) return;
+    if (ol) out[ol++] = ';';
+    memcpy(out + ol, p, l + 1);
+}
+
+static void steam_roots(char *out, size_t n, const char *steam) {              /* steam w UTF-8 */
+    root_add(out, n, steam, "steamapps\\common");
+    char vdf[PATHMAX];
+    path_join(vdf, sizeof vdf, steam, "steamapps\\libraryfolders.vdf");
+    size_t len;
+    char *t = read_file(vdf, &len);
+    if (!t) return;
+    /* stary format: "1" "D:\\Gry\\Steam", nowy: "path" "D:\\SteamLibrary" - bierzemy każdą wartość "X:\\..." */
+    for (char *q = t; (q = strchr(q, '"')) != NULL; ) {
+        char *e = strchr(q + 1, '"');
+        if (!e) break;
+        if (e - q > 4 && q[2] == ':' && q[3] == '\\') {
+            char lib[PATHMAX];
+            size_t o = 0;
+            for (char *c = q + 1; c < e && o + 1 < sizeof lib; c++) {
+                if (c[0] == '\\' && c[1] == '\\') c++;
+                lib[o++] = *c;
+            }
+            lib[o] = 0;
+            root_add(out, n, lib, "steamapps\\common");
+        }
+        q = e + 1;
+    }
+    free(t);
+}
+
+void os_game_roots(char *out, size_t n) {
+    out[0] = 0;
+    char a[MAX_PATH], u[PATHMAX];
+    /* Steam (32-bitowy program na 64-bitowym systemie i tak czyta z WOW6432Node) */
+    if (reg_str(HKEY_LOCAL_MACHINE, "SOFTWARE\\Valve\\Steam", "InstallPath", a, sizeof a)) { os_to_utf8(a, u, sizeof u); steam_roots(out, n, u); }
+    if (reg_str(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath", a, sizeof a)) { os_to_utf8(a, u, sizeof u); steam_roots(out, n, u); }
+    /* typowe foldery na dyskach stałych */
+    DWORD mask = GetLogicalDrives();
+    for (int d = 2; d < 26; d++) {
+        if (!(mask & (1u << d))) continue;
+        char root[4] = { (char)('A' + d), ':', '\\', 0 };
+        if (GetDriveTypeA(root) != DRIVE_FIXED) continue;
+        static const char *const SUBS[] = { "Games", "GOG Games", "SteamLibrary\\steamapps\\common" };
+        for (size_t s = 0; s < sizeof SUBS / sizeof SUBS[0]; s++) root_add(out, n, root, SUBS[s]);
+    }
+    /* Program Files: foldery wydawców i launcherów */
+    char pf[2][MAX_PATH];
+    int np = 0;
+    if (reg_str(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion", "ProgramFilesDir", pf[np], MAX_PATH)) np++;
+    if (reg_str(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion", "ProgramFilesDir (x86)", pf[np], MAX_PATH)) np++;
+    static const char *const PF_SUBS[] = {
+        "EA Games", "Electronic Arts", "Origin Games", "Rockstar Games", "GOG Galaxy\\Games", "GOG.com",
+        "Ubisoft\\Ubisoft Game Launcher\\games",
+    };
+    for (int i = 0; i < np; i++) {
+        os_to_utf8(pf[i], u, sizeof u);
+        for (size_t s = 0; s < sizeof PF_SUBS / sizeof PF_SUBS[0]; s++) root_add(out, n, u, PF_SUBS[s]);
+    }
+}
+
 /* ---- losowość: CryptoAPI, jeśli jest, plus liczniki i stan systemu, przepuszczone przez SHA-256 ---- */
 void os_entropy(void *buf, size_t n) {
     br_sha256_context h;

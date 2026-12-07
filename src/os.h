@@ -83,6 +83,8 @@ void     os_low_priority(bool low);
 /* Vista+: wirtualizacja UAC. Stare gry piszące do Program Files/Windows faktycznie zapisują do
  * %LOCALAPPDATA%\VirtualStore\<ścieżka bez litery dysku>. true = ścieżka podlega wirtualizacji (out = folder VirtualStore) */
 bool     os_virtual_store(const char *path, char *out, size_t n);
+/* typowe foldery z zainstalowanymi grami (biblioteki Steam, X:\Games, Program Files\EA Games...), rozdzielone ";" (UTF-8) */
+void     os_game_roots(char *out, size_t n);
 bool     os_can_write(const char *path);                 /* czy można tu pisać (najbliższy istniejący folder) */                       /* wątek bieżący: najniższy priorytet, gdy działa gra */
 
 /* losowość do TLS */
